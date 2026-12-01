@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+# never commit a token or a chat id
+bot_token
+chat_id
+*.token

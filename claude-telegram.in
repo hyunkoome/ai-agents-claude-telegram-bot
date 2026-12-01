@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# claude-telegram -- manage the Claude Code <-> Telegram bridge (installed by install.sh).
+#
+#   claude-telegram on                  start now and at every boot
+#   claude-telegram off                 stop now and not at boot (Telegram keeps messages up to 24 h)
+#   claude-telegram status              service state, sessions and what each works on, the unread queue
+#   claude-telegram log [N]             the service's last N log lines (default 30)
+#   claude-telegram list                unread messages
+#   claude-telegram send TEXT           send a text to your chat
+#   claude-telegram autoresume on|off   resume the last Claude session headless when nobody listens
+#   claude-telegram bot                 which bot and chat this PC is connected to
+set -u
+UNIT=@UNIT@
+TOOL=@TOOL@
+CFG=@CFG@
+export CTB_CONFIG_DIR="$CFG"
+export CTB_DATA_DIR="$(dirname "$TOOL")"
+case "${1:-status}" in
+on)     systemctl --user enable --now "$UNIT" >/dev/null 2>&1 && echo "Telegram bridge: ON (also at boot)" ;;
+off)    systemctl --user disable --now "$UNIT" >/dev/null 2>&1 && echo "Telegram bridge: OFF (not at boot)" ;;
+status) if systemctl --user is-active --quiet "$UNIT"; then s=ON; else s=OFF; fi
+        echo "Telegram bridge service: $s (at boot: $(systemctl --user is-enabled "$UNIT" 2>/dev/null))"
+        python3 "$TOOL" status ;;
+log)    journalctl --user -u "$UNIT" -n "${2:-30}" --no-pager ;;
+list)   python3 "$TOOL" list ;;
+send)   shift; python3 "$TOOL" send "$@" ;;
+autoresume)
+        case "${2:-}" in
+        on|off) python3 - "$CFG/settings.json" "$2" <<'PY'
+import json, os, sys
+p, v = sys.argv[1], sys.argv[2] == "on"
+s = json.load(open(p)) if os.path.exists(p) else {}
+s["autoresume"] = v
+json.dump(s, open(p, "w"), ensure_ascii=False, indent=2)
+print("auto-resume:", "on" if v else "off")
+PY
+                ;;
+        *) python3 -c "import json,sys; print('auto-resume:', 'on' if json.load(open(sys.argv[1])).get('autoresume', True) else 'off')" "$CFG/settings.json" ;;
+        esac ;;
+bot)    python3 - "$CFG" <<'PY'
+import json, os, sys, urllib.request
+cfg = sys.argv[1]
+tok = open(os.path.join(cfg, "bot_token")).read().strip()
+me = json.load(urllib.request.urlopen(f"https://api.telegram.org/bot{tok}/getMe", timeout=20))["result"]
+print(f"bot: @{me['username']} ({me.get('first_name', '')})")
+print("chat id:", open(os.path.join(cfg, "chat_id")).read().strip())
+print("change it: ./install.sh --reset-bot  (in the repo folder)")
+PY
+        ;;
+*)      sed -n '2,11p' "$0"; exit 2 ;;
+esac
