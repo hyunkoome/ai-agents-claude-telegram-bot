@@ -249,7 +249,33 @@ class Tasks(unittest.TestCase):
         self.m._write_json(os.path.join(self.m.SESSIONS, f"{os.getpid()}.json"),
                            {"pid": os.getpid(), "cwd": "/w/proj", "state": "idle", "since": 0, "prompt": "refactor x"})
         st = self.m._status_text()
-        self.assertIn("Last prompt (terminal): refactor x", st); self.assertIn("[1] proj", st)
+        self.assertIn("refactor x", st); self.assertIn("Last prompt (terminal", st); self.assertIn("[1] proj", st)
+
+    def test_two_checkouts_with_one_folder_name_are_told_apart(self) -> None:
+        live = [{"pid": 1, "cwd": "/a/Close-Beta/app", "state": "busy", "since": 0},
+                {"pid": 2, "cwd": "/b/Codes/app", "state": "busy", "since": 1},
+                {"pid": 3, "cwd": "/c/other", "state": "idle", "since": 2}]
+        self.m._sessions = lambda: live
+        st = self.m._status_text()
+        self.assertIn("[1] Close-Beta/app", st); self.assertIn("[2] Codes/app", st); self.assertIn("[3] other", st)
+
+    def test_a_newer_terminal_prompt_wins_over_an_old_doing_line(self) -> None:
+        now = int(__import__("time").time())
+        rec = {"pid": os.getpid(), "cwd": "/w/proj", "state": "busy", "since": now, "doing": "old telegram job",
+               "doing_at": now - 7200, "prompt": "new terminal job", "prompt_at": now - 60,
+               "tasks": [{"id": 1, "text": "ancient", "at": now - 20 * 3600, "done": False},
+                         {"id": 2, "text": "fresh", "at": now - 60, "done": False}]}
+        self.m._write_json(os.path.join(self.m.SESSIONS, f"{os.getpid()}.json"), rec)
+        st = self.m._status_text()
+        self.assertIn("new terminal job", st); self.assertNotIn("old telegram job", st)
+        self.assertIn("1 old message(s) never answered", st); self.assertIn("fresh", st); self.assertNotIn("ancient", st)
+        rec["doing_at"] = now
+        self.m._write_json(os.path.join(self.m.SESSIONS, f"{os.getpid()}.json"), rec)
+        self.assertIn("Now: old telegram job", self.m._status_text())
+        # a record from before prompt_at: a doing line older than 6 h gives way to the prompt
+        del rec["prompt_at"]; rec["doing_at"] = now - 7 * 3600
+        self.m._write_json(os.path.join(self.m.SESSIONS, f"{os.getpid()}.json"), rec)
+        self.assertIn("Last prompt (terminal): new terminal job", self.m._status_text())
 
     def test_status_lists_at_most_ten_unread(self) -> None:
         for i in range(1, 14):

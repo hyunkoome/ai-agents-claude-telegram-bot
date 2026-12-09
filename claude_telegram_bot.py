@@ -86,7 +86,9 @@ MSG = {
         "st_off": " (자동 재개 꺼짐)",
         "st_row": "\n[{k}] {dir} — {state} {mins}분째",
         "st_doing": "  지금: {text} ({mins}분 전 기록)",
-        "st_prompt": "  마지막 지시(터미널): {text}",
+        "st_prompt": "  마지막 지시(터미널{ago}): {text}",
+        "st_ago": ", {mins}분 전",
+        "st_stale": "  답 안 한 옛 메시지 {n}건(12시간 넘음)",
         "st_task": "  처리 중 #{id} {at} {text}",
         "st_done": "  최근 끝낸 것 {n}건: {items}",
         "st_queue": "\n큐(안 읽은 메시지) {n}건",
@@ -126,7 +128,9 @@ MSG = {
         "st_off": " (auto-resume off)",
         "st_row": "\n[{k}] {dir} — {state} for {mins} min",
         "st_doing": "  Now: {text} (noted {mins} min ago)",
-        "st_prompt": "  Last prompt (terminal): {text}",
+        "st_prompt": "  Last prompt (terminal{ago}): {text}",
+        "st_ago": ", {mins} min ago",
+        "st_stale": "  {n} old message(s) never answered (over 12 h)",
         "st_task": "  Working on #{id} {at} {text}",
         "st_done": "  Recently done {n}: {items}",
         "st_queue": "\nQueue (unread messages) {n}",
@@ -410,6 +414,7 @@ def hook(event: str) -> int:
             ptxt = " ".join(str(h.get("prompt") or "").split())
             if event == "UserPromptSubmit" and ptxt and not ptxt.startswith(("<", "[SYSTEM", "[Telegram]")):
                 rec["prompt"] = ptxt[:160]           # what the person last asked this session in the terminal
+                rec["prompt_at"] = int(time.time())   # a newer prompt than the `doing` line is what it works on now
             _write_json(p, rec)
             if h.get("session_id") and h.get("cwd") and not headless:   # a resume never moves the target
                 _write_json(LAST, {"session_id": h["session_id"], "cwd": h["cwd"], "at": rec["since"]})
@@ -517,6 +522,22 @@ def _auto_resume() -> Tuple[bool, str]:
     return True, ""
 
 
+def _label(x: Dict[str, Any], live: List[Dict[str, Any]]) -> str:
+    """
+    A session's name in /status: its folder, with as many parent folders as it takes to tell it from the other live
+    sessions (two checkouts named greneta-aeropyle-app both showed as "greneta-aeropyle-app").
+    @param x: the session's record. @param live: all live records. @return: the name ("?" when no folder).
+    """
+    parts = [p for p in (x.get("cwd") or "").split("/") if p]
+    if not parts:
+        return "?"
+    others = [[p for p in (o.get("cwd") or "").split("/") if p] for o in live if o is not x and o.get("cwd") != x.get("cwd")]
+    n = 1
+    while n < len(parts) and any(o[-n:] == parts[-n:] for o in others):
+        n += 1
+    return "/".join(parts[-n:])
+
+
 def _status_text() -> str:
     """@return: the /status answer: sessions and what each works on, then the queue (one line per message), under 3900 chars."""
     live, w, unread = _sessions(), _waiting(), _unread()
@@ -531,14 +552,21 @@ def _status_text() -> str:
         lines.append(_t("st_idle") + off)
     for k, x in enumerate(sorted(live, key=lambda r: r.get("since", 0)), 1):
         st = _t("headless") if x.get("headless") else _t("busy" if x.get("state") == "busy" else "idle")
-        lines.append(_t("st_row", k=k, dir=os.path.basename(x.get("cwd") or "") or "?", state=st,
-                        mins=int((now - x.get("since", now)) // 60)))
-        if x.get("doing"):
+        lines.append(_t("st_row", k=k, dir=_label(x, live), state=st, mins=int((now - x.get("since", now)) // 60)))
+        # what it works on now: its `doing` line unless the person gave it a newer instruction in the terminal since
+        # (a `doing` noted for a Telegram message days ago is not what the session does after a new prompt)
+        # (a record from before prompt_at was kept: a `doing` older than 6 h gives way to the prompt)
+        fresh = x.get("doing_at", 0) >= x.get("prompt_at", 0) if "prompt_at" in x else now - x.get("doing_at", 0) < 6 * 3600
+        if x.get("doing") and (fresh or not x.get("prompt")):
             lines.append(_t("st_doing", text=x["doing"], mins=int((now - x.get("doing_at", now)) // 60)))
         elif x.get("prompt"):
-            lines.append(_t("st_prompt", text=x["prompt"][:100]))
+            lines.append(_t("st_prompt", text=x["prompt"][:100],
+                            ago=_t("st_ago", mins=int((now - x["prompt_at"]) // 60)) if "prompt_at" in x else ""))
         tasks = x.get("tasks", [])
-        for t in [t for t in tasks if not t.get("done")][-5:]:
+        stale = [t for t in tasks if not t.get("done") and now - t.get("at", now) > 12 * 3600]
+        if stale:
+            lines.append(_t("st_stale", n=len(stale)))
+        for t in [t for t in tasks if not t.get("done") and t not in stale][-5:]:
             lines.append(_t("st_task", id=t["id"], at=time.strftime("%H:%M", time.localtime(t.get("at", 0))),
                             text=t.get("text", "")[:60]))
         done_t = [t for t in tasks if t.get("done")]
