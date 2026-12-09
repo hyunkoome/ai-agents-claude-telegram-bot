@@ -18,6 +18,7 @@ Used by Claude (the hooks tell it how):
     claude_telegram_bot.py send-file PATH [CAPTION]
     claude_telegram_bot.py status                sessions and what each works on, the queue (one line per unread message)
     claude_telegram_bot.py doing TEXT            note what this session works on now (shown by /status; empty clears)
+    claude_telegram_bot.py progress DONE NOW LEFT  done so far / in progress / still to do (three /status lines)
     claude_telegram_bot.py hook EVENT            Claude Code hook (stdin = hook JSON): SessionStart | UserPromptSubmit | Stop | SessionEnd
 
 How a message is answered:
@@ -86,6 +87,8 @@ MSG = {
         "st_off": " (자동 재개 꺼짐)",
         "st_row": "\n[{k}] {dir} — {state} {mins}분째",
         "st_doing": "  지금: {text} ({mins}분 전 기록)",
+        "st_did": "  한 것: {text}",
+        "st_next": "  남은 것: {text}",
         "st_prompt": "  마지막 지시(터미널{ago}): {text}",
         "st_ago": ", {mins}분 전",
         "st_stale": "  답 안 한 옛 메시지 {n}건(12시간 넘음)",
@@ -128,6 +131,8 @@ MSG = {
         "st_off": " (auto-resume off)",
         "st_row": "\n[{k}] {dir} — {state} for {mins} min",
         "st_doing": "  Now: {text} (noted {mins} min ago)",
+        "st_did": "  Done: {text}",
+        "st_next": "  Left: {text}",
         "st_prompt": "  Last prompt (terminal{ago}): {text}",
         "st_ago": ", {mins} min ago",
         "st_stale": "  {n} old message(s) never answered (over 12 h)",
@@ -452,6 +457,17 @@ def _update_session(fn: Callable[[Dict[str, Any]], None]) -> bool:
     return True
 
 
+def progress(did: str, now_: str, left: str) -> None:
+    """
+    Note what this session has done, works on now and has left (shown by /status as three lines).
+    @param did: done so far. @param now_: in progress (the `doing` line). @param left: still to do. "" leaves one out.
+    """
+    t = int(time.time())
+    clean = lambda v: " ".join(v.split())[:300]
+    ok = _update_session(lambda r: r.update(did=clean(did), doing=clean(now_), left=clean(left), doing_at=t))
+    print("noted" if ok else "not inside a Claude session")
+
+
 def doing(text: str) -> None:
     """@param text: one line on what this session works on now ("" clears it), shown by /status."""
     ok = _update_session(lambda r: r.update(doing=" ".join(text.split())[:160], doing_at=int(time.time())))
@@ -560,7 +576,11 @@ def _status_text() -> str:
         # `doing` noted days ago is not what it does now), and the last terminal prompt with its age under it
         d_at, p_at = x.get("doing_at", 0), x.get("prompt_at", 0)
         if x.get("doing") and (("prompt_at" in x and d_at >= p_at) or now - d_at < 6 * 3600):
+            if x.get("did"):
+                lines.append(_t("st_did", text=x["did"]))
             lines.append(_t("st_doing", text=x["doing"], mins=int((now - d_at) // 60)))
+            if x.get("left"):
+                lines.append(_t("st_next", text=x["left"]))
         if x.get("prompt"):
             lines.append(_t("st_prompt", text=x["prompt"][:100],
                             ago=_t("st_ago", mins=int((now - p_at) // 60)) if "prompt_at" in x else ""))
@@ -749,6 +769,9 @@ def main(argv: List[str]) -> int:
         wait()
     elif cmd == "status":
         print(_status_text())
+    elif cmd == "progress":
+        a = (argv[2:] + ["", "", ""])[:3]
+        progress(a[0], a[1], a[2])
     elif cmd == "doing":
         doing(" ".join(argv[2:]))
     elif cmd == "hook" and len(argv) > 2:

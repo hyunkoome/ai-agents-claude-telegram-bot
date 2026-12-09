@@ -258,6 +258,18 @@ class Tasks(unittest.TestCase):
         st = self.m._status_text()
         self.assertIn("[1] a", st); self.assertIn("[2] b", st)
 
+    def test_progress_shows_done_now_and_left(self) -> None:
+        self.m._claude_pid = lambda: os.getpid()
+        out, old = io.StringIO(), sys.stdout
+        sys.stdout = out
+        try:
+            self.m.progress("built  the page", "testing it", "ship")
+        finally:
+            sys.stdout = old
+        st = self.m._status_text()
+        i, j, k = st.index("Done: built the page"), st.index("Now: testing it"), st.index("Left: ship")
+        self.assertLess(i, j); self.assertLess(j, k)
+
     def test_two_checkouts_with_one_folder_name_are_told_apart(self) -> None:
         live = [{"pid": 1, "cwd": "/a/Close-Beta/app", "state": "busy", "since": 0},
                 {"pid": 2, "cwd": "/b/Codes/app", "state": "busy", "since": 1},
