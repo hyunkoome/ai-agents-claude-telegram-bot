@@ -251,6 +251,13 @@ class Tasks(unittest.TestCase):
         st = self.m._status_text()
         self.assertIn("refactor x", st); self.assertIn("Last prompt (terminal", st); self.assertIn("[1] proj", st)
 
+    def test_numbers_follow_the_start_not_the_last_state_change(self) -> None:
+        live = [{"pid": 1, "cwd": "/a", "state": "idle", "since": 900, "started": 10},
+                {"pid": 2, "cwd": "/b", "state": "busy", "since": 100, "started": 20}]
+        self.m._sessions = lambda: live
+        st = self.m._status_text()
+        self.assertIn("[1] a", st); self.assertIn("[2] b", st)
+
     def test_two_checkouts_with_one_folder_name_are_told_apart(self) -> None:
         live = [{"pid": 1, "cwd": "/a/Close-Beta/app", "state": "busy", "since": 0},
                 {"pid": 2, "cwd": "/b/Codes/app", "state": "busy", "since": 1},

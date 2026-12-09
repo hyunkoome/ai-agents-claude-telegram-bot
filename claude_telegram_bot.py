@@ -407,6 +407,7 @@ def hook(event: str) -> int:
         else:
             rec = _session_rec(pid)                  # merged: keeps doing / tasks / prompt across events
             state = "busy" if event == "UserPromptSubmit" or (event == "SessionStart" and headless) else "idle"
+            rec.setdefault("started", int(time.time()))   # the session's place in /status (it never moves)
             if rec.get("state") != state or "since" not in rec:
                 rec["since"] = int(time.time())      # minutes in this state, not since the last hook
             rec.update(pid=pid, session_id=h.get("session_id", "") or rec.get("session_id", ""),
@@ -550,7 +551,9 @@ def _status_text() -> str:
         lines.append(_t("st_none") + off)
     elif not w and not busy:
         lines.append(_t("st_idle") + off)
-    for k, x in enumerate(sorted(live, key=lambda r: r.get("since", 0)), 1):
+    # numbered in the order the sessions started, so "[2]" names the same session from one /status to the next (it
+    # was the order of their last state change: a session going idle moved and the owner's "the 2nd one" meant another)
+    for k, x in enumerate(sorted(live, key=lambda r: (r.get("started", r.get("since", 0)), r.get("pid", 0))), 1):
         st = _t("headless") if x.get("headless") else _t("busy" if x.get("state") == "busy" else "idle")
         lines.append(_t("st_row", k=k, dir=_label(x, live), state=st, mins=int((now - x.get("since", now)) // 60)))
         # what it works on now: its `doing` line unless the person gave it a newer instruction in the terminal since
