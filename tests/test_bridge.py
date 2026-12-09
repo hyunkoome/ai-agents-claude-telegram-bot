@@ -274,6 +274,10 @@ class Tasks(unittest.TestCase):
                          {"id": 2, "text": "fresh", "at": now - 60, "done": False}]}
         self.m._write_json(os.path.join(self.m.SESSIONS, f"{os.getpid()}.json"), rec)
         st = self.m._status_text()
+        self.assertIn("new terminal job", st); self.assertIn("old telegram job", st)   # 2 h old: still shown
+        rec["doing_at"] = now - 8 * 3600
+        self.m._write_json(os.path.join(self.m.SESSIONS, f"{os.getpid()}.json"), rec)
+        st = self.m._status_text()
         self.assertIn("new terminal job", st); self.assertNotIn("old telegram job", st)
         self.assertIn("1 old message(s) never answered", st); self.assertIn("fresh", st); self.assertNotIn("ancient", st)
         rec["doing_at"] = now
@@ -282,7 +286,8 @@ class Tasks(unittest.TestCase):
         # a record from before prompt_at: a doing line older than 6 h gives way to the prompt
         del rec["prompt_at"]; rec["doing_at"] = now - 7 * 3600
         self.m._write_json(os.path.join(self.m.SESSIONS, f"{os.getpid()}.json"), rec)
-        self.assertIn("Last prompt (terminal): new terminal job", self.m._status_text())
+        st = self.m._status_text()
+        self.assertIn("Last prompt (terminal): new terminal job", st); self.assertNotIn("old telegram job", st)
 
     def test_status_lists_at_most_ten_unread(self) -> None:
         for i in range(1, 14):

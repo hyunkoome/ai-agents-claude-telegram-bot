@@ -556,15 +556,14 @@ def _status_text() -> str:
     for k, x in enumerate(sorted(live, key=lambda r: (r.get("started", r.get("since", 0)), r.get("pid", 0))), 1):
         st = _t("headless") if x.get("headless") else _t("busy" if x.get("state") == "busy" else "idle")
         lines.append(_t("st_row", k=k, dir=_label(x, live), state=st, mins=int((now - x.get("since", now)) // 60)))
-        # what it works on now: its `doing` line unless the person gave it a newer instruction in the terminal since
-        # (a `doing` noted for a Telegram message days ago is not what the session does after a new prompt)
-        # (a record from before prompt_at was kept: a `doing` older than 6 h gives way to the prompt)
-        fresh = x.get("doing_at", 0) >= x.get("prompt_at", 0) if "prompt_at" in x else now - x.get("doing_at", 0) < 6 * 3600
-        if x.get("doing") and (fresh or not x.get("prompt")):
-            lines.append(_t("st_doing", text=x["doing"], mins=int((now - x.get("doing_at", now)) // 60)))
-        elif x.get("prompt"):
+        # what it works on: its `doing` line while that is newer than its last terminal prompt or under 6 h old (a
+        # `doing` noted days ago is not what it does now), and the last terminal prompt with its age under it
+        d_at, p_at = x.get("doing_at", 0), x.get("prompt_at", 0)
+        if x.get("doing") and (("prompt_at" in x and d_at >= p_at) or now - d_at < 6 * 3600):
+            lines.append(_t("st_doing", text=x["doing"], mins=int((now - d_at) // 60)))
+        if x.get("prompt"):
             lines.append(_t("st_prompt", text=x["prompt"][:100],
-                            ago=_t("st_ago", mins=int((now - x["prompt_at"]) // 60)) if "prompt_at" in x else ""))
+                            ago=_t("st_ago", mins=int((now - p_at) // 60)) if "prompt_at" in x else ""))
         tasks = x.get("tasks", [])
         stale = [t for t in tasks if not t.get("done") and now - t.get("at", now) > 12 * 3600]
         if stale:
